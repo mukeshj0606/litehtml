@@ -423,11 +423,11 @@ litehtml::pixel_t litehtml::render_item_multicol::_render_content(pixel_t x, pix
     // that split the container into several column groups.
     struct group
     {
-        bool                                    spanning = false;
-        std::list<std::shared_ptr<render_item>> children;
+        bool                                      spanning = false;
+        std::vector<std::shared_ptr<render_item>> children;
     };
-    std::vector<group>                      groups;
-    std::list<std::shared_ptr<render_item>> all_children;
+    std::vector<group>                        groups;
+    std::vector<std::shared_ptr<render_item>> all_children;
     all_children.swap(m_children);
     for(const auto& child : all_children)
     {

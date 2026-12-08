@@ -83,9 +83,8 @@ std::shared_ptr<litehtml::render_item> litehtml::render_item_block::init()
             if(std::get<0>(split_el))
             {
                 iter = m_children.erase(iter);
-                iter = m_children.insert(iter, std::get<2>(split_el));
-                iter = m_children.insert(iter, std::get<1>(split_el));
-                iter = m_children.insert(iter, std::get<0>(split_el));
+                iter = m_children.insert(iter, {std::get<0>(split_el), std::get<1>(split_el),
+                                                std::get<2>(split_el)});
 
                 std::get<0>(split_el)->parent(shared_from_this());
                 std::get<1>(split_el)->parent(shared_from_this());
