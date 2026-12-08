@@ -169,14 +169,14 @@ std::shared_ptr<litehtml::render_item> litehtml::render_item_block::init()
             new_children.push_back(anon_ri);
             anon_ri->parent(ret);
         }
-        ret->children() = new_children;
+        ret->children() = std::move(new_children);
     }
 
     if(!ret)
     {
         ret = std::make_shared<render_item_inline_context>(src_el());
         ret->parent(parent());
-        ret->children() = children();
+        ret->children() = std::move(m_children);
         for(const auto& el : ret->children())
         {
             el->parent(ret);
