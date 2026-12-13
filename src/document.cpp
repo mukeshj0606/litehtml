@@ -508,11 +508,59 @@ namespace litehtml
         return ret;
     }
 
+    static bool font_float_bits_equal(float a, float b)
+    {
+        return std::memcmp(&a, &b, sizeof(float)) == 0;
+    }
+
+    static bool font_length_equal(const css_length& a, const css_length& b)
+    {
+        if(a.is_predefined() != b.is_predefined())
+        {
+            return false;
+        }
+        if(a.is_predefined())
+        {
+            return a.predef() == b.predef();
+        }
+        return a.units() == b.units() && font_float_bits_equal(a.val(), b.val());
+    }
+
+    static bool font_color_equal(const web_color& a, const web_color& b)
+    {
+        return a.red == b.red && a.green == b.green && a.blue == b.blue && a.alpha == b.alpha &&
+               a.is_current_color == b.is_current_color;
+    }
+
+    // Must compare every field covered by font_description::hash(); update it whenever font_description
+    // gains a field, otherwise the font cache may return a font for a different description.
+    static bool same_font_description(const font_description& a, const font_description& b)
+    {
+        return a.family == b.family && font_float_bits_equal(a.size.value(), b.size.value()) &&
+               a.style == b.style && a.weight == b.weight && a.decoration_line == b.decoration_line &&
+               font_length_equal(a.decoration_thickness, b.decoration_thickness) &&
+               a.decoration_style == b.decoration_style && font_color_equal(a.decoration_color, b.decoration_color) &&
+               a.emphasis_style == b.emphasis_style && font_color_equal(a.emphasis_color, b.emphasis_color) &&
+               a.emphasis_position == b.emphasis_position;
+    }
+
     uint_ptr document::get_font(const font_description& descr, font_metrics* fm)
     {
         if(descr.size == 0_px)
         {
             return 0;
+        }
+
+        for(const auto& ce : m_font_cache)
+        {
+            if(ce.item && same_font_description(ce.descr, descr))
+            {
+                if(fm)
+                {
+                    *fm = ce.item->metrics;
+                }
+                return ce.item->font;
+            }
         }
 
         auto key = descr.hash();
@@ -525,6 +573,10 @@ namespace litehtml
             {
                 *fm = el->second.metrics;
             }
+            font_cache_entry& slot = m_font_cache[m_font_cache_next];
+            m_font_cache_next      = (m_font_cache_next + 1) % font_cache_size;
+            slot.descr             = descr;
+            slot.item              = &el->second;
             return el->second.font;
         }
         return add_font(descr, fm);

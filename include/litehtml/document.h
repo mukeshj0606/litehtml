@@ -75,6 +75,15 @@ namespace litehtml
         document_mode                           m_mode      = no_quirks_mode;
         bool                                    m_finalized = false;
 
+        // Small cache of recently used fonts, keyed by exact font_description equality.
+        struct font_cache_entry
+        {
+            font_description descr;
+            const font_item* item = nullptr;
+        };
+        static constexpr size_t font_cache_size = 8;
+        font_cache_entry m_font_cache[font_cache_size];
+        unsigned         m_font_cache_next = 0;
       public:
         document(document_container* objContainer);
         virtual ~document();
