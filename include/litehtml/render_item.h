@@ -66,7 +66,7 @@ namespace litehtml
       protected:
         std::shared_ptr<element>                  m_element;
         std::weak_ptr<render_item>                m_parent;
-        std::list<std::shared_ptr<render_item>>   m_children;
+        std::vector<std::shared_ptr<render_item>> m_children;
         std::vector<std::shared_ptr<render_item>> m_stacking_contexts;
         std::weak_ptr<render_item>                m_stacking_context;
         // Rebuilt with stacking membership; includes fixed descendants outside this box's bounds.
@@ -303,7 +303,7 @@ namespace litehtml
                    m_scroll_view->is_v_scrollable(dy);
         }
 
-        std::list<std::shared_ptr<render_item>>& children()
+        std::vector<std::shared_ptr<render_item>>& children()
         {
             return m_children;
         }
