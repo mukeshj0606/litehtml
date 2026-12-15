@@ -1302,7 +1302,7 @@ namespace litehtml
             slice_window += margins{reach, reach, first ? reach : 0_px, last ? reach : 0_px};
         }
         slice_window.round();
-        clipping slice_clip(slice_window, {}, clip_chain);
+        clipping slice_clip(slice_window, {}, clip_chain, true, true, get_document()->paint_transform_depth());
         if(sliced_box)
         {
             clip_chain = &slice_clip;
@@ -1721,7 +1721,8 @@ namespace litehtml
             lm.pos.height = img_size.height;
         }
 
-        if(m_css->get_list_style_position() == list_style_position_outside)
+        const bool outside = m_css->get_list_style_position() == list_style_position_outside;
+        if(outside)
         {
             if(m_css->get_list_style_type() >= list_style_type_armenian)
             {
@@ -1744,6 +1745,22 @@ namespace litehtml
             lm.pos.x -= ri->get_paddings().left + ri->get_borders().left;
         }
 
+        const bool rtl = m_css->get_direction() == css_direction_rtl;
+        if(rtl)
+        {
+            // Marker boxes are laid out from the inline-start edge: outside markers against the
+            // border box and inside markers against the content box. Mirror the finished box for
+            // RTL so the same distance is measured from the right edge.
+            pixel_t frame_left  = pos.x;
+            pixel_t frame_right = pos.right();
+            if(outside)
+            {
+                frame_left  -= ri->get_paddings().left + ri->get_borders().left;
+                frame_right += ri->get_paddings().right + ri->get_borders().right;
+            }
+            lm.pos.x = frame_left + frame_right - lm.pos.x - lm.pos.width;
+        }
+
         if(m_css->get_list_style_type() >= list_style_type_armenian)
         {
             auto marker_text = get_list_marker_text(lm.index);
@@ -1757,11 +1774,21 @@ namespace litehtml
                     marker_text   += '.';
                     auto tw        = get_document()->container()->text_width(marker_text.c_str(), lm.font);
                     auto text_pos  = lm.pos;
-                    text_pos.move_to(text_pos.right() - tw, text_pos.y);
+                    if(!rtl)
+                    {
+                        text_pos.move_to(text_pos.right() - tw, text_pos.y);
+                    }
                     text_pos.width = tw;
                     text_pos.round();
-                    get_document()->container()->draw_text(hdc, marker_text.c_str(), lm.font, lm.color, text_pos,
-                                                           clip_chain);
+                    draw_text_opt opt;
+                    opt.font      = lm.font;
+                    opt.color     = lm.color;
+                    opt.pos       = text_pos;
+                    opt.clip      = clip_chain;
+                    // The trailing dot is a neutral character, so the marker text must be shaped with
+                    // the item's direction: RTL renders "1." as ".1".
+                    opt.direction = m_css->get_direction();
+                    get_document()->container()->draw_text(hdc, marker_text.c_str(), opt);
                 }
             }
         } else

@@ -4,6 +4,7 @@
 #include "document_container.h"
 #include "html.h"
 #include "html_microsyntaxes.h"
+#include "image_fit.h"
 #include "render_control.h"
 #include <algorithm>
 
@@ -650,7 +651,8 @@ namespace litehtml
         }
         m_text_scroll = std::max(0_px, m_text_scroll);
 
-        clipping      text_clipping(pos, border_radiuses{}, clip_chain);
+        clipping text_clipping(pos, border_radiuses{}, clip_chain, true, true,
+                               get_document()->paint_transform_depth());
         const pixel_t text_y = pos.y + std::max(0_px, (pos.height - line_h) / 2_px);
 
         size_t selection_start = std::min(data.selection_start, data.selection_end);
@@ -684,7 +686,12 @@ namespace litehtml
         {
             const auto tw = control_text::measure(*get_document(), font, text, 0, text.size());
             position   text_pos(pos.x - m_text_scroll, text_y, tw, line_h);
-            container->draw_text(hdc, text.c_str(), font, color, text_pos, &text_clipping);
+            draw_text_opt opt;
+            opt.font  = font;
+            opt.color = color;
+            opt.pos   = text_pos;
+            opt.clip  = &text_clipping;
+            container->draw_text(hdc, text.c_str(), opt);
         }
 
         const bool focused = get_document()->get_focused_element().get() == this;
@@ -709,7 +716,12 @@ namespace litehtml
         auto       th        = fm.height > 0_px ? fm.height : pos.height;
         const auto label     = control_text::centred_label(css(), pos.width, tw);
         position   text_pos(pos.x + label.x, pos.y + std::max(0_px, (pos.height - th) / 2_px), tw, th);
-        container->draw_text(hdc, text.c_str(), font, css().get_color(), text_pos, label_clipping);
+        draw_text_opt opt;
+        opt.font  = font;
+        opt.color = css().get_color();
+        opt.pos   = text_pos;
+        opt.clip  = label_clipping;
+        container->draw_text(hdc, text.c_str(), opt);
     }
 
     void el_input::draw_checkbox(uint_ptr hdc, const position& pos, const clipping* clip_chain)
@@ -719,7 +731,8 @@ namespace litehtml
             return;
         }
         auto*    container = get_document()->container();
-        clipping checkbox_clipping(pos, border_radiuses{}, clip_chain);
+        clipping checkbox_clipping(pos, border_radiuses{}, clip_chain, true, true,
+                                   get_document()->paint_transform_depth());
         container->draw_checkbox_marker(hdc, pos, web_color(255, 255, 255), &checkbox_clipping);
     }
 
@@ -751,10 +764,17 @@ namespace litehtml
         {
             return;
         }
+        const auto fit = css().get_object_fit();
         background_layer layer;
-        layer.clip_box    = pos;
-        layer.origin_box  = pos;
-        layer.border_box  = pos;
+        layer.clip_box   = pos;
+        layer.origin_box = pos;
+        if(fit != object_fit_fill)
+        {
+            size intrinsic_size;
+            get_document()->container()->get_image_size(*m_image_id, intrinsic_size);
+            layer.origin_box = calc_object_fit_box(pos, intrinsic_size, fit, css().get_object_position());
+        }
+        layer.border_box = pos;
         layer.border_box += ri->get_paddings();
         layer.border_box += ri->get_borders();
         layer.repeat      = background_repeat_no_repeat;
@@ -804,7 +824,8 @@ namespace litehtml
                     clip_box.width  += ri->padding_left() + ri->padding_right();
                     clip_box.height += ri->padding_top() + ri->padding_bottom();
                 }
-                clipping label_clipping(clip_box, border_radiuses{}, clip_chain);
+                clipping label_clipping(clip_box, border_radiuses{}, clip_chain, true, true,
+                                        get_document()->paint_transform_depth());
                 draw_button_label(hdc, pos, &label_clipping);
             }
             break;

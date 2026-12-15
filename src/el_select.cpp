@@ -469,7 +469,8 @@ namespace litehtml
         const auto& selection_fg = focused ? web_color::white : text;
         const auto  bold_font    = select_bold_font(*this);
 
-        clipping listbox_clipping(pos, border_radiuses{}, clip_chain);
+        clipping listbox_clipping(pos, border_radiuses{}, clip_chain, true, true,
+                                  get_document()->paint_transform_depth());
 
         pixel_t y = pos.y - m_scroll_pos;
         for(const auto& row : rows)
@@ -490,8 +491,12 @@ namespace litehtml
                 {
                     position text_pos(pos.x + listbox_option_padding, y,
                                       std::max(0_px, pos.width - listbox_option_padding), line_h);
-                    container->draw_text(hdc, row.label.c_str(), bold_font ? bold_font : font,
-                                         row.disabled ? listbox_disabled_color : text, text_pos, &listbox_clipping);
+                    draw_text_opt opt;
+                    opt.font  = bold_font ? bold_font : font;
+                    opt.color = row.disabled ? listbox_disabled_color : text;
+                    opt.pos   = text_pos;
+                    opt.clip  = &listbox_clipping;
+                    container->draw_text(hdc, row.label.c_str(), opt);
                 }
             } else
             {
@@ -504,9 +509,12 @@ namespace litehtml
                     const auto indent = row.grouped ? listbox_optgroup_padding : listbox_option_padding;
                     position   text_pos(pos.x + indent, y, std::max(0_px, pos.width - indent - listbox_option_padding),
                                         line_h);
-                    container->draw_text(hdc, row.label.c_str(), font,
-                                         row.selected ? selection_fg : (row.disabled ? listbox_disabled_color : text),
-                                         text_pos, &listbox_clipping);
+                    draw_text_opt opt;
+                    opt.font  = font;
+                    opt.color = row.selected ? selection_fg : (row.disabled ? listbox_disabled_color : text);
+                    opt.pos   = text_pos;
+                    opt.clip  = &listbox_clipping;
+                    container->draw_text(hdc, row.label.c_str(), opt);
                 }
                 if(focused && !row.selected && row.option_index == m_active_option)
                 {
@@ -666,10 +674,16 @@ namespace litehtml
         position   text_pos(pos.x, pos.y + std::max(0_px, (pos.height - line_h) / 2_px),
                             std::max(0_px, pos.width - arrow_w - 2_px), line_h);
 
-        clipping select_clipping(pos, border_radiuses{}, clip_chain);
+        clipping select_clipping(pos, border_radiuses{}, clip_chain, true, true,
+                                 get_document()->paint_transform_depth());
         if(!text.empty())
         {
-            container->draw_text(hdc, text.c_str(), font, css().get_color(), text_pos, &select_clipping);
+            draw_text_opt opt;
+            opt.font  = font;
+            opt.color = css().get_color();
+            opt.pos   = text_pos;
+            opt.clip  = &select_clipping;
+            container->draw_text(hdc, text.c_str(), opt);
         }
 
         // The marker is drawn by the container, so it does not depend on the control font having

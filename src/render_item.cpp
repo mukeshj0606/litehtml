@@ -47,7 +47,8 @@ namespace
                             const litehtml::clipping* abs_clipping, const litehtml::clipping* fixed_clipping)
     {
         const float                   opacity   = el->src_el()->css().get_opacity();
-        litehtml::document_container* container = el->src_el()->get_document()->container();
+        litehtml::document::ptr       doc       = el->src_el()->get_document();
+        litehtml::document_container* container = doc->container();
         const bool                    layer     = opacity < 1.0f && el->creates_stacking_context();
         const litehtml::mask&         mask      = el->src_el()->css().get_mask();
         const bool                    masked    = !mask.is_empty() && el->creates_stacking_context();
@@ -60,6 +61,7 @@ namespace
         if(transformed)
         {
             container->push_transform(hdc, xform);
+            doc->enter_paint_transform();
         }
         if(blended)
         {
@@ -97,6 +99,7 @@ namespace
         if(transformed)
         {
             container->pop_transform(hdc);
+            doc->exit_paint_transform();
         }
     }
 } // namespace
@@ -879,17 +882,6 @@ bool litehtml::render_item::compute_paint_transform(pixel_t x, pixel_t y, transf
         oy = static_cast<double>(origin[1].calc_percent(bh));
     }
 
-    auto mul = [](const transform_matrix& m1, const transform_matrix& m2) -> transform_matrix {
-        transform_matrix r;
-        r.xx = m1.xx * m2.xx + m1.xy * m2.yx;
-        r.yx = m1.yx * m2.xx + m1.yy * m2.yx;
-        r.xy = m1.xx * m2.xy + m1.xy * m2.yy;
-        r.yy = m1.yx * m2.xy + m1.yy * m2.yy;
-        r.x0 = m1.xx * m2.x0 + m1.xy * m2.y0 + m1.x0;
-        r.y0 = m1.yx * m2.x0 + m1.yy * m2.y0 + m1.y0;
-        return r;
-    };
-
     const double cx = bx + ox;
     const double cy = by + oy;
     transform_matrix cur{1.0, 0.0, 0.0, 1.0, cx, cy};
@@ -938,10 +930,10 @@ bool litehtml::render_item::compute_paint_transform(pixel_t x, pixel_t y, transf
             step.y0 = op.f;
             break;
         }
-        cur = mul(cur, step);
+        cur = transform_multiply(cur, step);
     }
 
-    cur = mul(cur, transform_matrix{1.0, 0.0, 0.0, 1.0, -cx, -cy});
+    cur = transform_multiply(cur, transform_matrix{1.0, 0.0, 0.0, 1.0, -cx, -cy});
     if(!std::isfinite(cur.xx) || !std::isfinite(cur.yx) || !std::isfinite(cur.xy) || !std::isfinite(cur.yy) ||
        !std::isfinite(cur.x0) || !std::isfinite(cur.y0))
     {
@@ -1696,7 +1688,7 @@ bool litehtml::render_item::creates_stacking_context() const
     }
 
     const auto& css = src_el()->css();
-    if(css.get_position() == element_position_fixed)
+    if(is_one_of(css.get_position(), element_position_fixed, element_position_sticky))
     {
         return true;
     }
@@ -2059,7 +2051,8 @@ const litehtml::clipping* litehtml::render_item::make_children_clipping(pixel_t 
         bdr_radius          -= m_borders;
     }
 
-    own_clipping = clipping(clip_box, bdr_radius, cur_clipping, clip_x, clip_y);
+    own_clipping = clipping(clip_box, bdr_radius, cur_clipping, clip_x, clip_y,
+                            src_el()->get_document()->paint_transform_depth());
     return &own_clipping;
 }
 
@@ -2870,6 +2863,23 @@ void litehtml::render_item::calc_cb_width(const css_length& len, pixel_t percent
     }
 }
 
+litehtml::containing_block_context litehtml::render_item::content_box_for_children(
+    const containing_block_context& containing_block_size) const
+{
+    containing_block_context ret = containing_block_size;
+    if(ret.height.type != containing_block_context::cbc_value_type_auto)
+    {
+        // A border-box used height includes this box's padding and border; descendants resolve
+        // percentages against its content box.
+        ret.height.value = std::max(0_px, ret.height.value - box_sizing_height());
+        if(src_el()->get_document()->mode() == quirks_mode)
+        {
+            ret.quirks_height = ret.height;
+        }
+    }
+    return ret;
+}
+
 litehtml::containing_block_context litehtml::render_item::calculate_containing_block_context(
     const containing_block_context& cb_context) const
 {
@@ -3167,7 +3177,7 @@ void litehtml::render_item::clip_to_first_column(const fragment_shifts& shifts, 
 {
     fragment_shift first;
     fragment_shift last;
-    if(!first_fragment_shift(shifts, first) || !last_fragment_shift(shifts, last) || last.dx <= first.dx)
+    if(!first_fragment_shift(shifts, first) || !last_fragment_shift(shifts, last) || first.dx == last.dx)
     {
         return; // no content of its own, or the whole content is in one column
     }

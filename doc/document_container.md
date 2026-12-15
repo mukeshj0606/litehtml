@@ -9,8 +9,8 @@ public:
     virtual litehtml::uint_ptr  create_font(const font_description& descr, const document* doc, litehtml::font_metrics* fm) = 0;
     virtual void                delete_font(litehtml::uint_ptr hFont) = 0;
     virtual pixel_t             text_width(const char* text, litehtml::uint_ptr hFont) = 0;
-    virtual void                draw_text(litehtml::uint_ptr hdc, const char* text, litehtml::uint_ptr hFont, litehtml::web_color color, const litehtml::position& pos, const litehtml::clipping* clip) = 0;
-    virtual void                draw_text_shadow(litehtml::uint_ptr hdc, const char* text, litehtml::uint_ptr hFont, const litehtml::position& pos, const litehtml::text_shadow_paint& shadow, const litehtml::clipping* clip) {}
+    virtual void                draw_text(litehtml::uint_ptr hdc, const char* text, const litehtml::draw_text_opt& opt) = 0;
+    virtual void                draw_text_shadow(litehtml::uint_ptr hdc, const char* text, const litehtml::text_shadow_paint& shadow, const litehtml::draw_text_opt& opt) {}
     virtual pixel_t             pt_to_px(float pt) const = 0;
     virtual pixel_t             get_default_font_size() const = 0;
     virtual const char*         get_default_font_name() const = 0;
@@ -243,19 +243,37 @@ Returns the text width.
 
 ### draw_text
 ```cpp
-virtual void draw_text(uint_ptr hdc, const char* text, uint_ptr hFont, litehtml::web_color color, const litehtml::position& pos);
+virtual void draw_text(uint_ptr hdc, const char* text, const litehtml::draw_text_opt& opt);
 ```
 
-This function draw the text string.
+Draws one text run. The run is described by `draw_text_opt`:
+
+```cpp
+struct draw_text_opt
+{
+    uint_ptr                     font = 0;       // font handle created by create_font
+    web_color                    color;          // text color
+    position                     pos;            // run box, baseline at the bottom
+    const clipping*              clip = nullptr; // clip chain
+    std::optional<css_direction> direction;      // resolved bidi direction of the run, unset if unknown
+};
+```
+
+`direction` is the resolved bidi direction litehtml computed for the run (`css_direction_ltr` or
+`css_direction_rtl`). A container that shapes text should shape the run in that direction, so embedded RTL
+runs, neutral runs and UAX #9 glyph mirroring (a generated `[` is drawn as `]` in an RTL run) match a
+browser. List markers are drawn as runs in the list item's direction, which reorders the neutral `"."`
+suffix of ordered list counters in RTL (`.1` instead of `1.`). When `direction` is unset, the container
+keeps its own direction detection, as for form control text.
 
 ### draw_text_shadow
 ```cpp
-virtual void draw_text_shadow(uint_ptr hdc, const char* text, uint_ptr hFont, const litehtml::position& pos, const litehtml::text_shadow_paint& shadow, const litehtml::clipping* clip);
+virtual void draw_text_shadow(uint_ptr hdc, const char* text, const litehtml::text_shadow_paint& shadow, const litehtml::draw_text_opt& opt);
 ```
 
 Draws one `text-shadow` (CSS example: `text-shadow: 2px 2px 4px rgba(0, 0, 0, 0.5);`). This function has a default empty implementation, so containers without shadow support keep working.
 
-litehtml calls this once per shadow, back to front (the first shadow in the CSS list is painted last, on top), before the matching [draw_text](#draw_text) call. `text`, `hFont` and `pos` are the same as for `draw_text`, and `shadow` holds the shadow in pixels:
+litehtml calls this once per shadow, back to front (the first shadow in the CSS list is painted last, on top), before the matching [draw_text](#draw_text) call. `text` and `opt` are the same as for `draw_text` (`opt.color` is unused, the shadow has its own color), and `shadow` holds the shadow in pixels:
 
 ```cpp
 struct text_shadow_paint
@@ -644,8 +662,13 @@ It maps `(x, y)` to `(xx * x + xy * y + x0, yx * x + yy * y + y0)`. The matrix a
 component.
 
 The default implementation does nothing, so a container that cannot transform draws such elements
-untransformed. Clip rectangles passed to draw callbacks remain in document coordinates; while a
-transform is active, apply them in device space or convert them to the transformed coordinate system.
+untransformed. Clip regions passed to draw callbacks remain in document coordinates and carry
+`clipping::transform_depth()`, the number of transforms that were active when the region was
+established. A container that implements `push_transform` must apply every clip region in the
+coordinate space of that depth: the coordinates of `clipping::pos()` are not affected by a
+descendant's paint transform. Remember the CTM that is active before every push (a simple stack
+makes `stack[depth]` the space of each region) and build each clip path under the remembered CTM
+of the region's depth, then restore the current CTM (see the [clipping](#clipping) example).
 
 ### pop_transform
 ```cpp
@@ -653,9 +676,10 @@ virtual void pop_transform(uint_ptr hdc);
 ```
 
 Ends the transformation started by the matching [push_transform](#push_transform) call and restores
-the drawing state saved by it. With Cairo, `push_transform` maps to `cairo_save()` followed by
-`cairo_matrix_init()` and `cairo_transform()` with `(xx, yx, xy, yy, x0, y0)`, and `pop_transform` to
-`cairo_restore()`; see `containers/cairo/container_cairo.cpp`.
+the drawing state saved by it. With Cairo, `push_transform` maps to `cairo_get_matrix()` (remembering
+the CTM for clipping), `cairo_save()`, `cairo_matrix_init()` and `cairo_transform()` with
+`(xx, yx, xy, yy, x0, y0)`, and `pop_transform` to `cairo_restore()` and dropping the remembered CTM;
+see `containers/cairo/container_cairo.cpp`.
 
 A painted transform affects painting only: layout and hit testing keep using the untransformed box,
 and redraw culling is disabled for the transformed element's subtree. Only the pure `translate*` path
@@ -761,10 +785,11 @@ public:
 
     clipping() = default;
     explicit clipping(const position& pos, const border_radiuses& bdr_radius, const clipping* parent = nullptr,
-                      bool clip_x = true, bool clip_y = true) noexcept;
+                      bool clip_x = true, bool clip_y = true, int transform_depth = 0) noexcept;
 
     const position&        pos() const noexcept;
     const border_radiuses& radius() const noexcept;
+    int                    transform_depth() const noexcept;
     const clipping*        parent() const noexcept;
     bool                   clips_x() const noexcept;
     bool                   clips_y() const noexcept;
@@ -776,12 +801,25 @@ public:
 ```
 
 The pointer is ```nullptr``` when nothing has to be clipped. The chain is only valid for the duration
-of the draw call. A typical implementation clips the Cairo context with every node of the chain:
+of the draw call. `pos()` and `radius()` are in document coordinates. `transform_depth()` is the
+number of transforms that were active (through `push_transform()`) when the region was established:
+a transformed child must not distort an ancestor's clip box, while the clip box of a transformed
+element must move with that element. A typical implementation clips the Cairo context with every
+node of the chain in the coordinate space the container had at that depth:
 
 ```cpp
 void container::apply_clip(cairo_t* cr, const litehtml::clipping* clip)
 {
     litehtml::clipping::apply(clip, [cr, this](const litehtml::clipping& region) {
+        // m_ctm_stack is filled in push_transform(): m_ctm_stack[depth] is the CTM that was
+        // active when regions of that transform depth were established.
+        cairo_matrix_t saved;
+        const bool use_snapshot = region.transform_depth() < m_ctm_stack.size();
+        if (use_snapshot) {
+            cairo_get_matrix(cr, &saved);
+            cairo_set_matrix(cr, &m_ctm_stack[region.transform_depth()]);
+        }
+
         const auto& pos = region.pos();
         if (region.clips_x() && region.clips_y()) {
             rounded_rectangle(cr, pos, region.radius());
@@ -794,9 +832,18 @@ void container::apply_clip(cairo_t* cr, const litehtml::clipping* clip)
                             region.clips_y() ? pos.height.value() : bottom - top);
         }
         cairo_clip(cr);
+
+        if (use_snapshot) {
+            cairo_set_matrix(cr, &saved);
+        }
     });
 }
 ```
+
+Do not use `cairo_save()`/`cairo_restore()` around the temporary matrix change: restoring the Cairo
+state also restores the clip. `cairo_set_matrix()` restores the CTM without removing the clip, which
+Cairo stores in device space. A container that does not implement `push_transform()` never fills
+the stack, so every region is applied in the current CTM as before.
 
 Note that litehtml already accounts for CSS overflow and containing block rules: an element with
 ```position:absolute``` is not clipped by the overflow of ancestors between it and its containing

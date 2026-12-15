@@ -117,7 +117,7 @@ tables. The separate rendering suite remains the golden-image regression check.
 | Property | Status | Values (supported count) | Tests |
 |---|---|---|---|
 | `display` | ⚠️ | includes `contents`, `grid` and `inline-grid` | ~45 |
-| `position` | ✅ | 4 | ~290 |
+| `position` | ⚠️ | 4 + `sticky` (layout only) | ~290 |
 | `float` | ✅ | 3 | ~170 |
 | `clear` | ✅ | 4 | ~35 |
 | `width` / `height` | ✅ | `auto` + length/% + intrinsic sizes | ~1100 |
@@ -126,7 +126,7 @@ tables. The separate rendering suite remains the golden-image regression check.
 | `margin` (+ `-top/-right/-bottom/-left`) | ✅ | `auto` + length/% | ~250 |
 | `padding` (+ `-top/-right/-bottom/-left`) | ✅ | length/% | ~300 |
 | logical `padding`/`margin`/`inset`/`border`/size properties | ✅ | `-inline`/`-block` mappings (horizontal-tb, LTR/RTL) | logical-properties.htm, direction-logical.htm |
-| `direction` | ⚠️ | inherited `ltr` / `rtl` for tables, flex, grid and logical properties; text layout excluded | direction tests |
+| `direction` | ⚠️ | inherited `ltr` / `rtl` for tables, flex, grid, logical properties, RTL line ordering and run direction passed to the container | rtl-before-after.htm, rtl-inline-boxes.htm |
 | `box-sizing` | ✅ | 2 | 1 |
 | `z-index` | ✅ | `auto` + integer | ~37 |
 | `opacity` | ✅ | number / percentage, computed value clamped to `[0,1]` | opacity tests |
@@ -137,6 +137,8 @@ tables. The separate rendering suite remains the golden-image regression check.
 | `visibility` | ⚠️ | 3 | ~16 |
 | `vertical-align` | ✅ | 8 | ~52 |
 | `background` (+ longhands) | ⚠️ | see below | ~500 |
+| `object-fit` | ✅ | 5 replacing-content values | object-fit tests |
+| `object-position` | ⚠️ | 1–2-value `<position>` keywords/lengths/percentages | object-fit tests |
 | `mask` (+ longhands) | ⚠️ | see below | 11 |
 | `border` (+ longhands) | ✅ | see below | ~1200 |
 | `border-radius` | ✅ | length/% (1–4 / 1–4) | 0 |
@@ -177,8 +179,8 @@ tables. The separate rendering suite remains the golden-image regression check.
 Properties **not recognized at all** (silently ignored by the parser): `letter-spacing`, `word-spacing`,
 `unicode-bidi`,
 `transition`, `animation`, `filter`, `clip-path`,
-`perspective`, `transform-style`, `transform-box`, `backface-visibility`,
-`object-fit` … (everything else not listed above).
+`perspective`, `transform-style`, `transform-box`, `backface-visibility` …
+(everything else not listed above).
 
 ---
 
@@ -203,11 +205,21 @@ Tests: [flex/display-flex-001.htm](https://github.com/litehtml/litehtml-tests/bl
 [flex/flexbox_stf-inline-block.htm](https://github.com/litehtml/litehtml-tests/blob/main/render/flex/flexbox_stf-inline-block.htm).
 
 #### `position`
-✅ Supported — `static`, `relative`, `absolute`, `fixed`. (`sticky` is not recognized.)
+✅ Supported — `static`, `relative`, `absolute`, `fixed`.
+
+⚠️ Partial support — `sticky` is recognized as an in-flow positioned box: it establishes a
+containing block for absolutely positioned descendants and creates a stacking context. Scroll-time
+sticky offsets and clamping are not implemented.
+
+Absolutely and fixed positioned children are out of flow: they do not make a block container with
+inline content establish a block formatting context or wrap its inline siblings in anonymous blocks.
 
 Tests: [fixed-descendant-pr485.htm](https://github.com/litehtml/litehtml-tests/blob/main/render/fixed-descendant-pr485.htm),
 [fixed-scroll-pr485.htm](https://github.com/litehtml/litehtml-tests/blob/main/render/fixed-scroll-pr485.htm),
-[flex/abspos-autopos-htb-ltr.htm](https://github.com/litehtml/litehtml-tests/blob/main/render/flex/abspos-autopos-htb-ltr.htm).
+[flex/abspos-autopos-htb-ltr.htm](https://github.com/litehtml/litehtml-tests/blob/main/render/flex/abspos-autopos-htb-ltr.htm),
+[sticky-containing-block.htm](https://github.com/litehtml/litehtml-tests/blob/main/render/sticky-containing-block.htm),
+[sticky-stacking-context.htm](https://github.com/litehtml/litehtml-tests/blob/main/render/sticky-stacking-context.htm),
+[inline-out-of-flow-percentage-height.htm](https://github.com/litehtml/litehtml-tests/blob/main/render/inline-out-of-flow-percentage-height.htm).
 
 #### `transform`
 
@@ -239,6 +251,11 @@ element. A list containing any other function is instead painted through the con
 `push_transform()`/`pop_transform()` hooks with the composed matrix; layout and hit testing keep
 using the untransformed box, and redraw culling is disabled for that element's subtree. The point a
 non-translation transform maps around is selected with [`transform-origin`](#transform-origin).
+
+Overflow clipping is applied in the coordinate space of the box that establishes it: a transformed
+descendant is cropped by an ancestor's `overflow:hidden` box without its rotate/scale distorting the
+clip, and an `overflow:hidden` element that is itself transformed has its clip follow its transform.
+Nested transformed clipping ancestors compose without including descendant transforms.
 
 Non-replaced inline boxes are not transformable. Internal table boxes and captions are not supported
 by this implementation's atomic painting path; transform a wrapping block instead. A declaration
@@ -303,7 +320,9 @@ these properties, even though litehtml does.
 
 Percentage heights of in-flow boxes use automatic sizing when their containing block's height is
 indefinite. In quirks mode, eligible auto-height blocks can be skipped, but flex containers remain
-boundaries. Definite percentage heights, including zero, are applied.
+boundaries. Definite percentage heights, including zero, are applied. In block and inline formatting
+contexts, descendant percentage heights resolve against the containing block's content box, so a
+`border-box` parent's padding and border are excluded.
 
 On a table cell, `height` is a minimum row height: the row grows to the declared height but never
 shrinks below the cell's content. This also applies to empty cells (their backgrounds and borders
@@ -314,7 +333,8 @@ Tests: [table-1-width.htm](https://github.com/litehtml/litehtml-tests/blob/main/
 [css21/width-001.htm](https://github.com/litehtml/litehtml-tests/blob/main/render/css21/width-001.htm),
 [flex/percentage-heights-004.htm](https://github.com/litehtml/litehtml-tests/blob/main/render/flex/percentage-heights-004.htm),
 [intrinsic-sizing-width.htm](https://github.com/litehtml/litehtml-tests/blob/main/render/intrinsic-sizing-width.htm),
-[intrinsic-sizing-height.htm](https://github.com/litehtml/litehtml-tests/blob/main/render/intrinsic-sizing-height.htm).
+[intrinsic-sizing-height.htm](https://github.com/litehtml/litehtml-tests/blob/main/render/intrinsic-sizing-height.htm),
+[box-sizing-content-height.htm](https://github.com/litehtml/litehtml-tests/blob/main/render/box-sizing-content-height.htm).
 
 #### `min-width`, `min-height`
 ✅ Supported — `auto` | `<length-percentage>` | `min-content` | `max-content` |
@@ -375,15 +395,32 @@ Tests: [logical-properties.htm](https://github.com/litehtml/litehtml-tests/blob/
 
 #### `direction`
 ⚠️ Partially supported — `ltr` and `rtl` are inherited and control table columns, flex axes, grid
-columns, logical inline properties and horizontal scrolling in overflow elements. Explicit `dir="ltr"`
-and `dir="rtl"` HTML attributes are supported as presentational hints; author CSS overrides them.
-RTL document viewport scrolling, `dir="auto"`, vertical writing modes and bidirectional text layout,
-shaping and reordering are not supported.
+columns, logical inline properties, list marker placement (inside/outside), line item ordering
+(UAX #9 levels 1/2) and horizontal scrolling in overflow elements. The resolved bidi direction of every
+text run is passed to [draw_text](document_container.md#draw_text), so a shaping container orders
+embedded runs and mirrors characters like a browser (`[`/`]` around RTL text, generated content
+included). List marker text is shaped with the list item's direction as well, which reorders the
+neutral counter suffix of ordered lists (`.1` instead of `1.` in RTL). Explicit `dir="ltr"` and
+`dir="rtl"` HTML attributes are supported as presentational hints; author CSS overrides them. RTL
+document viewport scrolling, `dir="auto"`, vertical writing modes and full character-level
+bidirectional layout are not supported.
+
+Tests: [rtl-before-after.htm](https://github.com/litehtml/litehtml-tests/blob/main/render/rtl-before-after.htm),
+[rtl-inline-boxes.htm](https://github.com/litehtml/litehtml-tests/blob/main/render/rtl-inline-boxes.htm),
+[rtl-list-markers.htm](https://github.com/litehtml/litehtml-tests/blob/main/render/rtl-list-markers.htm),
+[rtl-list-markers-inside.htm](https://github.com/litehtml/litehtml-tests/blob/main/render/rtl-list-markers-inside.htm),
+[rtl-list-markers-text.htm](https://github.com/litehtml/litehtml-tests/blob/main/render/rtl-list-markers-text.htm).
 
 #### `box-sizing`
 ✅ Supported — `content-box`, `border-box`.
 
-Tests: [flex-box-sizing.htm](https://github.com/litehtml/litehtml-tests/blob/main/render/flex-box-sizing.htm).
+A definite `border-box` height includes padding and borders; descendant percentage heights still
+resolve against the box's content area. For example, a 100%-height child of a 32px `border-box`
+button with 4px padding is 24px tall.
+
+Tests: [flex-box-sizing.htm](https://github.com/litehtml/litehtml-tests/blob/main/render/flex-box-sizing.htm),
+[box-sizing-content-height.htm](https://github.com/litehtml/litehtml-tests/blob/main/render/box-sizing-content-height.htm),
+[segmented-control-vertical-centering.htm](https://github.com/litehtml/litehtml-tests/blob/main/render/segmented-control-vertical-centering.htm).
 
 #### `z-index`
 ✅ Supported — `auto` | `<integer>`.
@@ -789,7 +826,9 @@ no emphasis).
 ✅ Supported — `none` | `<url>`.
 
 Tests: [css21/list-style-001.htm](https://github.com/litehtml/litehtml-tests/blob/main/render/css21/list-style-001.htm),
-[css21/list-style-position-001.htm](https://github.com/litehtml/litehtml-tests/blob/main/render/css21/list-style-position-001.htm).
+[css21/list-style-position-001.htm](https://github.com/litehtml/litehtml-tests/blob/main/render/css21/list-style-position-001.htm),
+[rtl-list-markers.htm](https://github.com/litehtml/litehtml-tests/blob/main/render/rtl-list-markers.htm),
+[rtl-list-markers-inside.htm](https://github.com/litehtml/litehtml-tests/blob/main/render/rtl-list-markers-inside.htm).
 
 ---
 
@@ -1080,6 +1119,26 @@ Tests: [css21/cursor-002.htm](https://github.com/litehtml/litehtml-tests/blob/ma
 `slider-horizontal`, `square-button`, `textarea`, `menulist-button`) are parsed but never
 consumed, so they have no effect on rendering (verified: identical output with/without
 `appearance`).
+
+#### `object-fit`
+
+✅ Supported — applies to replaced images (`<img>` and `<input type="image">`). Values:
+`fill` (initial), `contain`, `cover`, `none`, and `scale-down`. The concrete object is fitted
+inside the content box (honouring padding, border and `box-sizing`); every value except `fill`
+preserves the intrinsic aspect ratio. `cover` and `none` overflow is clipped to the content box,
+and border radii clip the image as well. `object-fit` is paint-only: the element's layout box and
+intrinsic sizing rules are unchanged. Inline `<svg>` uses the container `svg_draw` path and is
+not affected.
+
+#### `object-position`
+
+⚠️ Partial — initial `50% 50%`; supports 1–2-value `<position>` syntax with keywords, lengths and
+percentages (the same grammar as `background-position`). Percentages resolve against the
+remaining space (`content box - concrete object size`); lengths are measured from the content
+box's top-left edge. 3-/4-value edge-offset syntax (such as `right 10px bottom 20px`) is not
+supported.
+
+Tests: `render/object-fit/` in the test suite.
 
 ---
 

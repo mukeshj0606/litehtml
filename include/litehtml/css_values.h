@@ -376,9 +376,24 @@ namespace litehtml
     };
 
     // ==========================================================
+    // CSS Property: object-fit
+    // https://drafts.csswg.org/css-images-3/#the-object-fit
+    // ==========================================================
+    inline constexpr auto object_fit_strings = split_css_values<5>("fill;contain;cover;none;scale-down");
+
+    enum object_fit
+    {
+        object_fit_fill,
+        object_fit_contain,
+        object_fit_cover,
+        object_fit_none,
+        object_fit_scale_down,
+    };
+
+    // ==========================================================
     // CSS Property: position
     // ==========================================================
-    inline constexpr auto element_position_strings = split_css_values<4>("static;relative;absolute;fixed");
+    inline constexpr auto element_position_strings = split_css_values<5>("static;relative;absolute;fixed;sticky");
 
     enum element_position
     {
@@ -386,6 +401,7 @@ namespace litehtml
         element_position_relative,
         element_position_absolute,
         element_position_fixed,
+        element_position_sticky,
     };
 
     inline constexpr auto css_direction_strings = split_css_values<2>("ltr;rtl");

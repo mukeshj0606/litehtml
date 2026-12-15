@@ -96,10 +96,20 @@ std::shared_ptr<litehtml::render_item> litehtml::render_item_block::init()
         ++iter;
     }
 
+    const auto is_out_of_flow = [](const std::shared_ptr<render_item>& el) {
+        return is_one_of(el->src_el()->css().get_position(), element_position_absolute, element_position_fixed);
+    };
+
     bool has_block_level = false;
     bool has_inlines     = false;
+    bool has_out_of_flow = false;
     for(const auto& el : m_children)
     {
+        if(is_out_of_flow(el))
+        {
+            has_out_of_flow = true;
+            continue;
+        }
         if(!el->src_el()->is_float())
         {
             if(el->src_el()->is_block_box())
@@ -114,6 +124,12 @@ std::shared_ptr<litehtml::render_item> litehtml::render_item_block::init()
         {
             break;
         }
+    }
+    // A container with no in-flow inline content keeps the block path used for positioned-only
+    // boxes; its out-of-flow children still get their own layout pass before positioned layout.
+    if(!has_inlines && has_out_of_flow)
+    {
+        has_block_level = true;
     }
     // A multi-column container always flows its content as block level boxes, so inline runs are
     // wrapped into anonymous blocks the same way a block formatting context does.
@@ -198,6 +214,23 @@ litehtml::pixel_t litehtml::render_item_block::_render(pixel_t x, pixel_t y,
                                                        formatting_context* fmt_ctx, bool second_pass)
 {
     containing_block_context self_size = calculate_containing_block_context(containing_block_size);
+
+    // A definite height clamped by min/max-height is the percentage base for the box's children.
+    if(is_one_of(self_size.height.type, containing_block_context::cbc_value_type_absolute,
+                 containing_block_context::cbc_value_type_percentage))
+    {
+        const pixel_t box_sizing = box_sizing_height();
+        pixel_t       height     = self_size.height.value - box_sizing;
+        if(self_size.min_height.type != containing_block_context::cbc_value_type_none)
+        {
+            height = std::max(height, self_size.min_height.value);
+        }
+        if(self_size.max_height.type != containing_block_context::cbc_value_type_none)
+        {
+            height = std::min(height, self_size.max_height.value);
+        }
+        self_size.height.value = height + box_sizing;
+    }
 
     // A width clamped by min/max-width still reports the width its content takes without the clamp
     const bool clamped = self_size.width.type != containing_block_context::cbc_value_type_absolute && !second_pass &&
