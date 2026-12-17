@@ -23,6 +23,7 @@ namespace litehtml
         const css_token& peek_token();
         // Returns a token being finally consumed: moved out if the parser owns its tokens, copied otherwise.
         css_token take(const css_token& token);
+        int       count_component_values(int closing) const;
 
       public:
         css_parser() = default;
