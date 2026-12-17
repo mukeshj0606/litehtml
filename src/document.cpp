@@ -785,6 +785,18 @@ namespace litehtml
             return 0;
         }
 
+        for(const auto& ce : m_font_cache)
+        {
+            if(ce.item && ce.descr == descr)
+            {
+                if(fm)
+                {
+                    *fm = ce.item->metrics;
+                }
+                return ce.item->font;
+            }
+        }
+
         auto key = descr.hash();
 
         auto el = m_fonts.find(key);
@@ -795,6 +807,10 @@ namespace litehtml
             {
                 *fm = el->second.metrics;
             }
+            font_cache_entry& slot = m_font_cache[m_font_cache_next];
+            m_font_cache_next      = (m_font_cache_next + 1) % font_cache_size;
+            slot.descr             = descr;
+            slot.item              = &el->second;
             return el->second.font;
         }
         return add_font(descr, fm);

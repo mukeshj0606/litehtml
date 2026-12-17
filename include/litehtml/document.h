@@ -64,6 +64,17 @@ namespace litehtml
         std::shared_ptr<render_item>  m_root_render;
         document_container*           m_container;
         fonts_map                     m_fonts;
+
+        // Small cache of recently used fonts, keyed by exact font_description equality.
+        struct font_cache_entry
+        {
+            font_description descr;
+            const font_item* item = nullptr;
+        };
+        static constexpr size_t font_cache_size = 8;
+        font_cache_entry         m_font_cache[font_cache_size];
+        unsigned                 m_font_cache_next = 0;
+
         css_text::vector              m_css;
         litehtml::css                 m_styles;
         litehtml::web_color           m_def_color;
