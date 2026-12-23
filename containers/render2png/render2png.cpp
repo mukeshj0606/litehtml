@@ -298,10 +298,10 @@ namespace html2png
         {
             if(basepath && *basepath)
             {
-                out = std::filesystem::path(basepath).parent_path() / url;
+                out = (std::filesystem::path(basepath).parent_path() / url).string();
             } else if(!m_base_path.empty())
             {
-                out = std::filesystem::path(m_base_path) / url;
+                out = (std::filesystem::path(m_base_path) / url).string();
             } else
             {
                 out = url;
